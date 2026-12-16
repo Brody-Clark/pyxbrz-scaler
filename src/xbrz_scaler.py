@@ -1,74 +1,244 @@
+"""Command-line image scaling with the native xBRZ wrapper."""
+
+import argparse
+import ctypes
+import logging
 import os
 import platform
-import ctypes
-from pathlib import Path
-import argparse
 from multiprocessing import Pool
-from PIL import Image
+from pathlib import Path
+from typing import Sequence
+
 import numpy as np
+from PIL import Image, UnidentifiedImageError
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga"}
+COLOR_FORMATS = {"rgb": 0, "argb": 1}
+LOGGER = logging.getLogger("xbrz_scaler")
+_LIBRARY = None
 
 
-def load_xbrz_library():
+def find_xbrz_library() -> Path:
+    """Find the platform-specific xBRZ shared library in supported build locations."""
     library_name = {
         "Windows": "xbrz.dll",
         "Darwin": "xbrz.dylib",
     }.get(platform.system(), "xbrz.so")
-    library_root = os.path.join(os.path.dirname(__file__), "xbrz")
-    for root, directories, filenames in os.walk(library_root):
-        for filename in filenames:
-            if filename.lower() == library_name.lower():
-                return ctypes.CDLL(os.path.join(root, filename))
-    raise RuntimeError(
-        "%s was not found under %s. Build and install the xBRZ library first."
-        % (library_name, library_root)
+    source_dir = Path(__file__).resolve().parent
+    search_roots = (
+        source_dir / "xbrz",
+        source_dir.parent / "xbrz_wrapper" / "build",
     )
 
-def collect_input_files(inputs: list[Path], recursive: bool) -> list[Path]:
+    for root in search_roots:
+        if root.is_dir():
+            matches = sorted(
+                path for path in root.rglob("*")
+                if path.is_file() and path.name.lower() == library_name.lower()
+            )
+            if matches:
+                return matches[0]
+
+    searched = ", ".join(str(root) for root in search_roots)
+    raise FileNotFoundError(
+        f"{library_name} was not found. Build the xBRZ wrapper; searched: {searched}"
+    )
+
+
+def configure_library(library):
+    """Declare the native Scale function's ctypes interface."""
+    library.Scale.argtypes = [
+        ctypes.c_size_t,
+        ctypes.POINTER(ctypes.c_uint32),
+        ctypes.POINTER(ctypes.c_uint32),
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+    ]
+    library.Scale.restype = None
+    return library
+
+
+def load_xbrz_library(library_path: Path | None = None):
+    """Load and configure the native xBRZ shared library."""
+    path = library_path or find_xbrz_library()
+    try:
+        return configure_library(ctypes.CDLL(str(path)))
+    except OSError as exc:
+        raise OSError(f"Could not load xBRZ library at {path}: {exc}") from exc
+
+
+def initialize_worker(library_path: str) -> None:
+    """Load the native library inside a multiprocessing worker."""
+    global _LIBRARY
+    _LIBRARY = load_xbrz_library(Path(library_path))
+
+
+def collect_input_files(inputs: Sequence[Path], recursive: bool) -> list[Path]:
+    """Validate input paths and return supported images in deterministic order."""
     files: list[Path] = []
     for path in inputs:
         if not path.exists():
             raise FileNotFoundError(f"Input not found: {path}")
         if path.is_file():
+            if path.suffix.lower() not in IMAGE_EXTS:
+                raise ValueError(f"Unsupported image extension: {path.suffix or path}")
             files.append(path)
         elif path.is_dir():
             iterator = path.rglob("*") if recursive else path.iterdir()
             files.extend(
                 sorted(
-                    p
-                    for p in iterator
-                    if p.is_file() and p.suffix.lower() in IMAGE_EXTS
+                    item
+                    for item in iterator
+                    if item.is_file() and item.suffix.lower() in IMAGE_EXTS
                 )
             )
+        else:
+            raise ValueError(f"Input is neither a file nor a directory: {path}")
+
+    if not files:
+        raise ValueError("No supported image files found in the supplied inputs.")
     return files
 
 
-def save_scaled(input_file: Path, output_path: Path, color_format: int):
-    # get width, height, and source from image file
-    source_pixels = (ctypes.c_uint32 * (width * height)).from_buffer(source)
-    scaled_width = width * scale_factor
-    scaled_height = height * scale_factor
-    output_pixels = (ctypes.c_uint32 * (scaled_width * scaled_height))()
-    library.Scale(
-        scale_factor,
-        source_pixels,
-        output_pixels,
-        width,
-        height,
-        color_format,
-        0,
-        height,
+def build_output_paths(
+    inputs: Sequence[Path],
+    input_files: Sequence[Path],
+    output: Path,
+    scale_factor: int,
+) -> list[Path]:
+    """Choose a single-file output or suffixed output paths in a directory."""
+    single_file_input = len(inputs) == 1 and inputs[0].is_file()
+    if single_file_input:
+        if output.exists() and output.is_dir():
+            raise ValueError("Output must be an image file when the input is a file.")
+        if output.suffix.lower() not in IMAGE_EXTS:
+            raise ValueError(
+                f"Output file must use one of these extensions: {', '.join(sorted(IMAGE_EXTS))}"
+            )
+        if output.resolve() == inputs[0].resolve():
+            raise ValueError("Output file must not overwrite the input image.")
+        return [output]
+
+    if output.exists() and not output.is_dir():
+        raise ValueError("Output must be a directory for multiple files or directory input.")
+
+    output_paths = [
+        output / f"{source.stem}_xbrz{scale_factor}x{source.suffix}"
+        for source in input_files
+    ]
+    normalized = [os.path.normcase(str(path.resolve())) for path in output_paths]
+    if len(set(normalized)) != len(normalized):
+        raise ValueError(
+            "Multiple inputs would produce the same output filename; "
+            "use separate output directories or rename the colliding inputs."
+        )
+    return output_paths
+
+
+def image_to_uint32(image: Image.Image, color_format: str) -> np.ndarray:
+    """Convert an image to xBRZ's packed 0xAARRGGBB/0x00RRGGBB pixels."""
+    mode = "RGBA" if color_format == "argb" else "RGB"
+    pixels = np.asarray(image.convert(mode), dtype=np.uint8)
+    packed = (
+        (pixels[..., 0].astype(np.uint32) << 16)
+        | (pixels[..., 1].astype(np.uint32) << 8)
+        | pixels[..., 2].astype(np.uint32)
     )
-    output_bytes = ctypes.string_at(
-        ctypes.addressof(output_pixels), ctypes.sizeof(output_pixels)
-    )
-    # write to output
+    if color_format == "argb":
+        packed |= pixels[..., 3].astype(np.uint32) << 24
+    return np.ascontiguousarray(packed)
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="xBRZ image scaler.")
+def uint32_to_image(
+    pixels: np.ndarray, width: int, height: int, color_format: str
+) -> Image.Image:
+    """Convert xBRZ packed pixels to a Pillow RGB or RGBA image."""
+    packed = pixels.reshape((height, width))
+    channels = [
+        ((packed >> 16) & 0xFF).astype(np.uint8),
+        ((packed >> 8) & 0xFF).astype(np.uint8),
+        (packed & 0xFF).astype(np.uint8),
+    ]
+    if color_format == "argb":
+        channels.append(((packed >> 24) & 0xFF).astype(np.uint8))
+    return Image.fromarray(np.stack(channels, axis=-1))
 
+
+def save_scaled(
+    input_file: Path,
+    output_file: Path,
+    scale_factor: int,
+    color_format: str,
+) -> str:
+    """Read, scale, and save one image; suitable for Pool.starmap."""
+    global _LIBRARY
+    if color_format not in COLOR_FORMATS:
+        raise ValueError(f"Unsupported color format: {color_format}")
+    if scale_factor not in range(1, 7):
+        raise ValueError("Scale factor must be between 1 and 6.")
+    if _LIBRARY is None:
+        _LIBRARY = load_xbrz_library()
+
+    try:
+        with Image.open(input_file) as image:
+            source_width, source_height = image.size
+            source_pixels = image_to_uint32(image, color_format)
+    except (OSError, UnidentifiedImageError, ValueError) as exc:
+        LOGGER.error("Unable to read image %s: %s", input_file, exc)
+        raise
+
+    if source_width > np.iinfo(np.int32).max or source_height > np.iinfo(np.int32).max:
+        raise ValueError(f"Image dimensions exceed the native API limits: {input_file}")
+    if source_width == 0 or source_height == 0:
+        raise ValueError(f"Image has empty dimensions: {input_file}")
+
+    scaled_width = source_width * scale_factor
+    scaled_height = source_height * scale_factor
+    output_pixels = np.empty((scaled_height, scaled_width), dtype=np.uint32)
+    source_pointer = source_pixels.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32))
+    output_pointer = output_pixels.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32))
+
+    try:
+        _LIBRARY.Scale(
+            scale_factor,
+            source_pointer,
+            output_pointer,
+            source_width,
+            source_height,
+            COLOR_FORMATS[color_format],
+            0,
+            source_height,
+        )
+        scaled_image = uint32_to_image(
+            output_pixels, scaled_width, scaled_height, color_format
+        )
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        scaled_image.save(output_file)
+    except OSError as exc:
+        LOGGER.error("Unable to scale %s to %s: %s", input_file, output_file, exc)
+        raise
+
+    LOGGER.info("Scaled %s -> %s (%dx)", input_file, output_file, scale_factor)
+    return str(output_file)
+
+
+def positive_int(value: str) -> int:
+    """Parse a positive integer argument."""
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive integer") from exc
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return parsed
+
+
+def create_parser() -> argparse.ArgumentParser:
+    """Create the command-line argument parser."""
+    parser = argparse.ArgumentParser(description="Scale pixel art images with xBRZ.")
     parser.add_argument(
         "--input",
         "-i",
@@ -82,22 +252,22 @@ if __name__ == "__main__":
         "-o",
         type=Path,
         required=True,
-        help="Output file path (single image) or output directory (batch/directory).",
+        help="Output image for one file input or output directory otherwise.",
     )
     parser.add_argument(
         "--scale",
         "-sc",
         type=int,
-        choices=[1, 2, 3, 4, 5, 6],
+        choices=range(1, 7),
         default=2,
         help="Scale factor 1-6 (default: 2).",
     )
     parser.add_argument(
         "--color-fmt",
         "-cf",
-        choices=["rgb", "argb"],
+        choices=tuple(COLOR_FORMATS),
         default="rgb",
-        help="Color format (default: rgb).",
+        help="Color format: rgb ignores alpha, argb preserves it (default: rgb).",
     )
     parser.add_argument(
         "--recursive",
@@ -105,42 +275,57 @@ if __name__ == "__main__":
         action="store_true",
         help="Recurse into subdirectories when an input path is a directory.",
     )
+    parser.add_argument(
+        "--workers",
+        type=positive_int,
+        default=os.cpu_count() or 1,
+        help="Maximum worker processes for batch inputs (default: CPU count).",
+    )
+    parser.add_argument(
+        "--verbose", "-v", action="store_true", help="Enable debug logging."
+    )
+    return parser
 
-    args = parser.parse_args()
-    input_files = collect_input_files(args.input, args.recursive)
-    output = Path(args.output)
-    output_files = []
-    if len(input_files) == 1:
-        if not bool(output.suffix) or output.suffix.lower().strip() in IMAGE_EXTS:
-            raise ValueError(
-                f"Output must be a valid file path. Supported file paths include: {IMAGE_EXTS}"
-            )
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output_files.append(output)
-    else:
-        if bool(output.suffix):
-            raise ValueError("Output must be a valid directory.")
-        output.mkdir(parents=True, exist_ok=True)
-        # TODO: for each input, come up with the output file path and populate output_files
 
-    scale_factor = args.scale
-    color_format = args.color_fmt
-    library = None
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the command-line scaler and return an exit status."""
+    parser = create_parser()
+    args = parser.parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(levelname)s: %(message)s",
+    )
+
     try:
-        library = load_xbrz_library()
-        library.Scale.argtypes = [
-            ctypes.c_size_t,
-            ctypes.POINTER(ctypes.c_uint32),
-            ctypes.POINTER(ctypes.c_uint32),
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_int,
-        ]
-        library.Scale.restype = None
-    except Exception as e:
-        raise FileNotFoundError(f"Failed to load library:  {e}")
+        input_files = collect_input_files(args.input, args.recursive)
+        output_files = build_output_paths(
+            args.input, input_files, args.output, args.scale
+        )
+        library_path = find_xbrz_library()
+        global _LIBRARY
+        _LIBRARY = load_xbrz_library(library_path)
 
-    with Pool() as pool:
-        results = pool.map(save_scaled, input_files, output_files, color_format)
+        tasks = [
+            (source, target, args.scale, args.color_fmt)
+            for source, target in zip(input_files, output_files)
+        ]
+        if len(tasks) == 1:
+            save_scaled(*tasks[0])
+        else:
+            worker_count = min(args.workers, len(tasks))
+            LOGGER.info("Scaling %d images with %d workers.", len(tasks), worker_count)
+            with Pool(
+                processes=worker_count,
+                initializer=initialize_worker,
+                initargs=(str(library_path),),
+            ) as pool:
+                pool.starmap(save_scaled, tasks)
+    except (OSError, ValueError) as exc:
+        LOGGER.error("%s", exc)
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
