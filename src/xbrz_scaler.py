@@ -5,6 +5,7 @@ import ctypes
 import logging
 import os
 import platform
+import glob
 from multiprocessing import Pool
 from pathlib import Path
 from typing import Sequence
@@ -12,6 +13,7 @@ from typing import Sequence
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 
+GLOB_CHARS = set("*?[")
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga"}
 COLOR_FORMATS = {"rgb": 0, "argb": 1}
 LOGGER = logging.getLogger("xbrz_scaler")
@@ -33,7 +35,8 @@ def find_xbrz_library() -> Path:
     for root in search_roots:
         if root.is_dir():
             matches = sorted(
-                path for path in root.rglob("*")
+                path
+                for path in root.rglob("*")
                 if path.is_file() and path.name.lower() == library_name.lower()
             )
             if matches:
@@ -76,41 +79,64 @@ def initialize_worker(library_path: str) -> None:
     _LIBRARY = load_xbrz_library(Path(library_path))
 
 
-def collect_input_files(inputs: Sequence[Path], recursive: bool) -> list[Path]:
-    """Validate input paths and return supported images in deterministic order."""
+def _validate_image_file(path: Path) -> Path:
+    if path.suffix.lower() not in IMAGE_EXTS:
+        raise ValueError(f"Unsupported image extension: {path.suffix or path}")
+    return path
+
+
+def collect_input_files(inputs: Sequence[str], recursive: bool) -> list[Path]:
+    """Validate input paths or globs and return supported images in deterministic order."""
     files: list[Path] = []
-    for path in inputs:
-        if not path.exists():
-            raise FileNotFoundError(f"Input not found: {path}")
-        if path.is_file():
-            if path.suffix.lower() not in IMAGE_EXTS:
-                raise ValueError(f"Unsupported image extension: {path.suffix or path}")
-            files.append(path)
-        elif path.is_dir():
-            iterator = path.rglob("*") if recursive else path.iterdir()
-            files.extend(
-                sorted(
+    seen: set[Path] = set()
+
+    def add_file(candidate: Path) -> None:
+        resolved = candidate.resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            files.append(candidate)
+
+    for raw in inputs:
+        path = Path(raw)
+        if path.exists():
+            if path.is_file():
+                add_file(_validate_image_file(path))
+            elif path.is_dir():
+                iterator = path.rglob("*") if recursive else path.iterdir()
+                matched = sorted(
                     item
                     for item in iterator
                     if item.is_file() and item.suffix.lower() in IMAGE_EXTS
                 )
+                for item in matched:
+                    add_file(item)
+            else:
+                raise ValueError(f"Input is neither a file nor a directory: {path}")
+        elif any(ch in raw for ch in GLOB_CHARS):
+            matches = sorted(
+                Path(match) for match in glob.glob(raw, recursive=recursive)
             )
+            file_matches = [m for m in matches if m.is_file()]
+            if not file_matches:
+                raise FileNotFoundError(f"No files matched glob pattern: {raw}")
+            for match in file_matches:
+                add_file(_validate_image_file(match))
         else:
-            raise ValueError(f"Input is neither a file nor a directory: {path}")
+            raise FileNotFoundError(f"Input not found: {raw}")
 
-    if not files:
-        raise ValueError("No supported image files found in the supplied inputs.")
+    if len(files) == 0:
+        raise ValueError("No supported image files")
     return files
 
 
 def build_output_paths(
-    inputs: Sequence[Path],
-    input_files: Sequence[Path],
+    inputs: Sequence[str],
+    input_files: Sequence[str],
     output: Path,
     scale_factor: int,
 ) -> list[Path]:
     """Choose a single-file output or suffixed output paths in a directory."""
-    single_file_input = len(inputs) == 1 and inputs[0].is_file()
+    single_file_input = len(inputs) == 1 and Path(inputs[0]).is_file()
     if single_file_input:
         if output.exists() and output.is_dir():
             raise ValueError("Output must be an image file when the input is a file.")
@@ -118,17 +144,20 @@ def build_output_paths(
             raise ValueError(
                 f"Output file must use one of these extensions: {', '.join(sorted(IMAGE_EXTS))}"
             )
-        if output.resolve() == inputs[0].resolve():
+        if output.resolve() == Path(inputs[0]).resolve():
             raise ValueError("Output file must not overwrite the input image.")
         return [output]
 
     if output.exists() and not output.is_dir():
-        raise ValueError("Output must be a directory for multiple files or directory input.")
+        raise ValueError(
+            "Output must be a directory for multiple files or directory input."
+        )
 
-    output_paths = [
-        output / f"{source.stem}_xbrz{scale_factor}x{source.suffix}"
-        for source in input_files
-    ]
+    output_paths = [None]*len(input_files)
+    for i, source in enumerate(input_files):
+        path = Path(source)
+        output_paths[i] = output / f"{path.stem}_{scale_factor}x{path.suffix}"
+
     normalized = [os.path.normcase(str(path.resolve())) for path in output_paths]
     if len(set(normalized)) != len(normalized):
         raise ValueError(
@@ -242,7 +271,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--input",
         "-i",
-        type=Path,
+        type=str,
         nargs="+",
         required=True,
         help="One or more image files or directories to scale.",

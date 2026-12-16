@@ -76,13 +76,13 @@ class XbrzScalerTests(unittest.TestCase):
         input_dir = self.root / "input"
         input_dir.mkdir()
         image = self.create_image(input_dir / "icon.png")
-        files = xbrz_scaler.collect_input_files([input_dir], recursive=False)
+        files = xbrz_scaler.collect_input_files([str(input_dir)], recursive=False)
 
         outputs = xbrz_scaler.build_output_paths(
-            [input_dir], files, self.root / "output", 3
+            [str(input_dir)], [str(path) for path in files], self.root / "output", 3
         )
 
-        self.assertEqual(outputs, [self.root / "output" / "icon_xbrz3x.png"])
+        self.assertEqual(outputs, [self.root / "output" / "icon_3x.png"])
         self.assertNotEqual(outputs[0], image)
 
     def test_single_file_input_requires_image_output_extension(self):
@@ -90,7 +90,7 @@ class XbrzScalerTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "Output file must use"):
             xbrz_scaler.build_output_paths(
-                [source], [source], self.root / "output", 2
+                [str(source)], [str(source)], self.root / "output", 2
             )
 
     def test_duplicate_basenames_are_rejected_for_batch_output(self):
@@ -103,7 +103,10 @@ class XbrzScalerTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "same output filename"):
             xbrz_scaler.build_output_paths(
-                [first, second], [first, second], self.root / "output", 2
+                [str(first), str(second)],
+                [str(first), str(second)],
+                self.root / "output",
+                2,
             )
 
     def test_empty_directory_input_is_reported(self):
@@ -118,7 +121,9 @@ class XbrzScalerTests(unittest.TestCase):
         output = self.root / "custom.webp"
 
         self.assertEqual(
-            xbrz_scaler.build_output_paths([source], [source], output, 2),
+            xbrz_scaler.build_output_paths(
+                [str(source)], [str(source)], output, 2
+            ),
             [output],
         )
 
@@ -167,8 +172,8 @@ class XbrzScalerTests(unittest.TestCase):
 
         self.assertEqual(result, 0)
         self.assertEqual(pool_calls, [2])
-        self.assertTrue((output_dir / "first_xbrz2x.png").is_file())
-        self.assertTrue((output_dir / "second_xbrz2x.png").is_file())
+        self.assertTrue((output_dir / "first_2x.png").is_file())
+        self.assertTrue((output_dir / "second_2x.png").is_file())
 
     def test_save_scaled_rejects_out_of_range_scale_factor(self):
         source = self.create_image(self.root / "source.png")

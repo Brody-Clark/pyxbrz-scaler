@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #include "Scale.h"
 
 extern "C" DLL_API void Scale(size_t factor, const uint32_t* src, uint32_t* trg, int srcWidth, int srcHeight, int colFmt, int yFirst, int yLast)
