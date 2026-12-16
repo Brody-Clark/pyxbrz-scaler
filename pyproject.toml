@@ -1,0 +1,61 @@
+[build-system]
+requires = ["scikit-build-core>=0.11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "pyxbrz-scaler"
+version = "0.1.0"
+description = "Command-line xBRZ pixel-art image scaler"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "GPL-3.0-only"
+license-files = ["LICENSE", "COPYING"]
+dependencies = [
+    "numpy>=2.4.6",
+    "Pillow>=13.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "build>=1.2",
+    "twine>=5",
+]
+
+[project.scripts]
+pyxbrz = "pyxbrz.cli:main"
+
+[tool.scikit-build]
+cmake.source-dir = "xbrz_wrapper"
+wheel.packages = ["src/pyxbrz"]
+wheel.py-api = "py3"
+sdist.include = [
+    "COPYING",
+    "LICENSE",
+    "README.md",
+    "requirements.txt",
+    "src/pyxbrz/*.py",
+    "src/xbrz_scaler.py",
+    "tests/**/*.py",
+    "xbrz_wrapper/CMakeLists.txt",
+    "xbrz_wrapper/Scale.cpp",
+    "xbrz_wrapper/Scale.h",
+    "xbrz_wrapper/xbrz.cpp",
+    "xbrz_wrapper/xbrz.h",
+    "xbrz_wrapper/xbrz_config.h",
+    "xbrz_wrapper/xbrz_tools.h",
+]
+sdist.exclude = [
+    ".pytest_cache",
+    ".pytest_cache/",
+    ".pytest_cache/**",
+    "**/.pytest_cache/",
+    "**/.pytest_cache/**",
+    ".vscode/",
+    ".vscode/**",
+    "sprites/",
+    "sprites/**",
+    "**/__pycache__/**",
+    "build/**",
+    "xbrz_wrapper/build/**",
+]
+build-dir = "build/{wheel_tag}"

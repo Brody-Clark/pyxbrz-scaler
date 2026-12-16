@@ -2,10 +2,14 @@
 #pragma once
 #include "xbrz.h"
 
-#ifdef BUILDING_DLL
-#  define DLL_API __declspec(dllexport)
+#if defined(_WIN32)
+#  if defined(BUILDING_DLL)
+#    define DLL_API __declspec(dllexport)
+#  else
+#    define DLL_API __declspec(dllimport)
+#  endif
 #else
-#  define DLL_API __declspec(dllimport)
+#  define DLL_API __attribute__((visibility("default")))
 #endif
 
 #ifdef __cplusplus

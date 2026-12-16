@@ -1,4 +1,5 @@
 import ctypes
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +7,9 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from src import xbrz_scaler
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from pyxbrz import cli as xbrz_scaler
 
 
 class NearestNeighborScale:
@@ -180,6 +183,34 @@ class XbrzScalerTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "between 1 and 6"):
             xbrz_scaler.save_scaled(source, self.root / "scaled.png", 7, "rgb")
+
+    def test_find_xbrz_library_finds_bundled_platform_library(self):
+        package_dir = self.root / "pyxbrz"
+        native_dir = package_dir / "_native"
+        native_dir.mkdir(parents=True)
+        library = native_dir / "xbrz.dll"
+        library.touch()
+
+        with (
+            patch.object(xbrz_scaler, "__file__", str(package_dir / "cli.py")),
+            patch.object(xbrz_scaler.platform, "system", return_value="Windows"),
+        ):
+            self.assertEqual(xbrz_scaler.find_xbrz_library(), library)
+
+    def test_find_xbrz_library_finds_local_cmake_build(self):
+        project_root = self.root / "project"
+        package_dir = project_root / "src" / "pyxbrz"
+        library_dir = project_root / "build" / "native"
+        library_dir.mkdir(parents=True)
+        (project_root / "xbrz_wrapper").mkdir()
+        library = library_dir / "libxbrz.so"
+        library.touch()
+
+        with (
+            patch.object(xbrz_scaler, "__file__", str(package_dir / "cli.py")),
+            patch.object(xbrz_scaler.platform, "system", return_value="Linux"),
+        ):
+            self.assertEqual(xbrz_scaler.find_xbrz_library(), library)
 
 
 if __name__ == "__main__":

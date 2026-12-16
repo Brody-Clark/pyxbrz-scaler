@@ -2,33 +2,23 @@
 
 A command-line wrapper for scaling pixel-art images with xBRZ.
 
-## How to Use
+## Install and run
 
-### Build the native wrapper
-
-The Python tool loads the shared library from `src/xbrz/` or the CMake build
-directory `xbrz_wrapper/build/`.
+After a compatible wheel is published, install it with:
 
 ```powershell
-cmake -S xbrz_wrapper -B xbrz_wrapper/build
-cmake --build xbrz_wrapper/build --config Release
+python -m pip install pyxbrz-scaler
 ```
 
-### Install Dependencies
-
-Install the Python dependencies from `requirements.txt`.
+Wheels include the native xBRZ library for their operating system and
+architecture. Then run the installed command:
 
 ```powershell
-pip install -r requirements.txt
+pyxbrz --input input.png --output output.png --scale 3
 ```
 
-### Run Scaler
-
-Run the scaler on single images, directories, or glob patterns:
-
-```powershell
-python src\xbrz_scaler.py --input input.png --output output.png --scale 3
-```
+The package requires Python 3.11 or newer. If pip reports that no compatible
+wheel is available, that platform does not yet have a published build.
 
 One input image produces the exact output file path specified with `--output`.
 Multiple inputs or a directory input produce an output directory; each image is
@@ -40,11 +30,35 @@ The default `rgb` color format ignores alpha. Select `--color-fmt argb` to
 preserve and process transparency. Supported image extensions are PNG, JPEG,
 WebP, BMP, and TGA.
 
-Run the unit tests with:
+## Local development
+
+Install the package in editable mode with its build tools, then build the native
+library in the location searched by the source checkout:
+
+```powershell
+python -m pip install -e ".[dev]"
+cmake -S xbrz_wrapper -B build/native
+cmake --build build/native --config Release
+pyxbrz --input input.png --output output.png --scale 3
+```
+
+Running unit tests:
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+Build a wheel locally with:
+
+```powershell
+python -m build --wheel
+```
+
+This invokes CMake and places the native library in the wheel. The generated
+wheel is platform-specific; build it on each target platform and architecture.
+To test a wheel, install it into a clean environment with
+`python -m pip install .\dist\<wheel-name>.whl`, then run `pyxbrz --help` and a
+small image through the scaler.
 
 ## Licensing
 
