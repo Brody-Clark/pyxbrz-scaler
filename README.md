@@ -55,7 +55,7 @@ python -m build --wheel
 ```
 
 This invokes CMake and places the native library in the wheel. The generated
-wheel is platform-specific; build it on each target platform and architecture.
+wheel is platform-specific.
 To test a wheel, install it into a clean environment with
 `python -m pip install .\dist\<wheel-name>.whl`, then run `pyxbrz --help` and a
 small image through the scaler.
