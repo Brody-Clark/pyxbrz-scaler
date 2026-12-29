@@ -191,7 +191,7 @@ class XbrzScalerTests(unittest.TestCase):
             patch.object(xbrz_scaler, "__file__", str(package_dir / "cli.py")),
             patch.object(xbrz_scaler.platform, "system", return_value="Windows"),
         ):
-            self.assertEqual(xbrz_scaler.find_xbrz_library(), library)
+            self.assertEqual(xbrz_scaler.find_xbrz_library(), library.resolve())
 
     def test_find_xbrz_library_finds_local_cmake_build(self):
         project_root = self.root / "project"
@@ -206,7 +206,7 @@ class XbrzScalerTests(unittest.TestCase):
             patch.object(xbrz_scaler, "__file__", str(package_dir / "cli.py")),
             patch.object(xbrz_scaler.platform, "system", return_value="Linux"),
         ):
-            self.assertEqual(xbrz_scaler.find_xbrz_library(), library)
+            self.assertEqual(xbrz_scaler.find_xbrz_library(), library.resolve())
 
 
 if __name__ == "__main__":

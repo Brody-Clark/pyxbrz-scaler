@@ -16,7 +16,7 @@ Wheels include the native xBRZ library for their operating system and
 architecture. If pip reports that no compatible wheel is available, that
 platform does not yet have a published build.
 
-Scale an image by a factor of three:
+To scale an image by a factor of three:
 
 ```sh
 pyxbrz --input input.png --output output.png --scale 3
@@ -41,6 +41,9 @@ The `--workers` param can be used to set the maximum number of processes for bat
 
 Run `pyxbrz --help` for all options. 
 
+## Contributing
+
+Pull requests are restricted to authorized contributors. Please open an issue to discuss proposed changes or improvements.
 For development and publishing instructions, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licensing

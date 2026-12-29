@@ -40,7 +40,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The tag must start with `v`; prerelease tags such as `v1.2.3-rc.1` are
+All published tags must start with `v`. Prerelease tags such as `v1.2.3-rc.1` are
 supported when they normalize to the package version under Python's versioning
 rules. The tag workflow builds wheels
 and a source distribution, publishes them to TestPyPI, and stores the same
