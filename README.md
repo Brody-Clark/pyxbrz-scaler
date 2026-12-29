@@ -1,64 +1,47 @@
 # pyxbrz-scaler
 
-A command-line wrapper for scaling pixel-art images with xBRZ.
+A command-line tool for scaling pixel-art images with xBRZ. It wraps the native
+xBRZ library to enlarge sprites while preserving sharp edges.
 
-## Install and run
+## Getting started
 
-After a compatible wheel is published, install it with:
+Python 3.11 or newer is required. After a compatible wheel is published,
+install the package with:
 
-```powershell
+```sh
 python -m pip install pyxbrz-scaler
 ```
 
 Wheels include the native xBRZ library for their operating system and
-architecture. Then run the installed command:
+architecture. If pip reports that no compatible wheel is available, that
+platform does not yet have a published build.
 
-```powershell
+Scale an image by a factor of three:
+
+```sh
 pyxbrz --input input.png --output output.png --scale 3
 ```
 
-The package requires Python 3.11 or newer. If pip reports that no compatible
-wheel is available, that platform does not yet have a published build.
+## Usage
 
-One input image produces the exact output file path specified with `--output`.
-Multiple inputs or a directory input produce an output directory; each image is
-saved as `<original-name>_<scale>x<extension>` (for example, `sprite_3x.png`).
-Use `--recursive` to search directories recursively and
-`--workers` to set the maximum number of processes for batch scaling.
+The scale factor can be 1 through 6 and defaults to 2. A single input image
+produces the exact output file specified with `--output`. Multiple inputs or a
+directory input produce an output directory and each image is saved as
+`<original-name>_<scale>x<extension>` (e.g., `sprite_3x.png`).
 
-The default `rgb` color format ignores alpha. Select `--color-fmt argb` to
-preserve and process transparency. Supported image extensions are PNG, JPEG,
-WebP, BMP, and TGA.
+For example, process images in a directory named `sprites\` with its subdirectories and save outputs to `scaled\`:
 
-## Local development
-
-Install the package in editable mode with its build tools, then build the native
-library in the location searched by the source checkout:
-
-```powershell
-python -m pip install -e ".[dev]"
-cmake -S xbrz_wrapper -B build/native
-cmake --build build/native --config Release
-pyxbrz --input input.png --output output.png --scale 3
+```sh
+pyxbrz --input sprites --output scaled --scale 3 --recursive --color-fmt argb
 ```
 
-Running unit tests:
+The default `rgb` color format ignores alpha. The `--color-fmt argb` option preserves and
+processes transparency. Supported formats are PNG, JPEG, WebP, BMP, and TGA.
+The `--workers` param can be used to set the maximum number of processes for batch scaling.
 
-```powershell
-python -m unittest discover -s tests -v
-```
+Run `pyxbrz --help` for all options. 
 
-Build a wheel locally with:
-
-```powershell
-python -m build --wheel
-```
-
-This invokes CMake and places the native library in the wheel. The generated
-wheel is platform-specific.
-To test a wheel, install it into a clean environment with
-`python -m pip install .\dist\<wheel-name>.whl`, then run `pyxbrz --help` and a
-small image through the scaler.
+For development and publishing instructions, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licensing
 
