@@ -210,7 +210,7 @@ def save_scaled(
     scale_factor: int,
     color_format: str,
 ) -> str:
-    """Read, scale, and save one image; suitable for Pool.starmap."""
+    """Read, scale, and save one image."""
     global _LIBRARY
     if color_format not in COLOR_FORMATS:
         raise ValueError(f"Unsupported color format: {color_format}")

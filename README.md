@@ -16,7 +16,7 @@ Wheels include the native xBRZ library for their operating system and
 architecture. If pip reports that no compatible wheel is available, that
 platform does not yet have a published build.
 
-Scale an image by a factor of three:
+To scale an image by a factor of three:
 
 ```sh
 pyxbrz --input input.png --output output.png --scale 3
