@@ -41,6 +41,9 @@ The `--workers` param can be used to set the maximum number of processes for bat
 
 Run `pyxbrz --help` for all options. 
 
+## Contributing
+
+Pull requests are restricted to authorized contributors. Please open an issue to discuss proposed changes or improvements.
 For development and publishing instructions, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licensing

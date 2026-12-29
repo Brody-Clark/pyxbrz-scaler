@@ -52,7 +52,7 @@ def find_xbrz_library() -> Path:
     searched = ", ".join(str(root) for root in search_roots)
     raise FileNotFoundError(
         f"No xBRZ shared library ({', '.join(library_names)}) was found. "
-        f"Install a platform wheel or build the wrapper; searched: {searched}"
+        f"Install a platform wheel or build the wrapper. Searched: {searched}"
     )
 
 
@@ -169,8 +169,8 @@ def build_output_paths(
     normalized = [os.path.normcase(str(path.resolve())) for path in output_paths]
     if len(set(normalized)) != len(normalized):
         raise ValueError(
-            "Multiple inputs would produce the same output filename; "
-            "use separate output directories or rename the colliding inputs."
+            "Multiple inputs would produce the same output filename. "
+            "Use separate output directories or rename the colliding inputs."
         )
     return output_paths
 
