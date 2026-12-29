@@ -161,7 +161,7 @@ def build_output_paths(
             "Output must be a directory for multiple files or directory input."
         )
 
-    output_paths = [None]*len(input_files)
+    output_paths = [None] * len(input_files)
     for i, source in enumerate(input_files):
         path = Path(source)
         output_paths[i] = output / f"{path.stem}_{scale_factor}x{path.suffix}"
@@ -325,7 +325,7 @@ def create_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the command-line scaler and return an exit status."""
+    """Run the command-line scaler."""
     parser = create_parser()
     args = parser.parse_args(argv)
     logging.basicConfig(

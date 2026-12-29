@@ -124,9 +124,7 @@ class XbrzScalerTests(unittest.TestCase):
         output = self.root / "custom.webp"
 
         self.assertEqual(
-            xbrz_scaler.build_output_paths(
-                [str(source)], [str(source)], output, 2
-            ),
+            xbrz_scaler.build_output_paths([str(source)], [str(source)], output, 2),
             [output],
         )
 
@@ -155,9 +153,7 @@ class XbrzScalerTests(unittest.TestCase):
             patch.object(
                 xbrz_scaler, "find_xbrz_library", return_value=self.root / "fake.dll"
             ),
-            patch.object(
-                xbrz_scaler, "load_xbrz_library", return_value=FakeLibrary()
-            ),
+            patch.object(xbrz_scaler, "load_xbrz_library", return_value=FakeLibrary()),
         ):
             result = xbrz_scaler.main(
                 [
