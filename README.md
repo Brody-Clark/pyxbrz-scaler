@@ -5,8 +5,7 @@ xBRZ library to enlarge sprites while preserving sharp edges.
 
 ## Getting started
 
-Python 3.11 or newer is required. After a compatible wheel is published,
-install the package with:
+Python 3.11 or newer is required. Install the package with:
 
 ```sh
 python -m pip install pyxbrz-scaler
